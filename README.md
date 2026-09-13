@@ -17,8 +17,8 @@
 ## 🌐 Live Demo & Visual Proof
 
 ### 🔗 Live Hosted Links
-- **Web App (Vercel):** [https://lifeline-app.vercel.app](https://lifeline-app.vercel.app)
-- **API Server (Render):** [https://lifeline-server.onrender.com/api/v1/health/live](https://lifeline-server.onrender.com/api/v1/health/live)
+- **Web App (Vercel):** [https://lifeline-app.vercel.app](https://lifeline-app.vercel.app) *(or [https://lifeline-amber-omega.vercel.app](https://lifeline-amber-omega.vercel.app))*
+- **API Server (Render):** [https://lifeline-cpv8.onrender.com/health](https://lifeline-cpv8.onrender.com/health) *(or [/api/v1/health/live](https://lifeline-cpv8.onrender.com/api/v1/health/live))*
 
 ---
 
