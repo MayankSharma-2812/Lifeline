@@ -237,8 +237,22 @@ Tests:       37 passed, 37 total
 | `POST` | `/api/v1/requests/:id/confirm`| Confirm donation, apply +2 score, cooldown | **Yes** |
 | `POST` | `/api/v1/requests/:id/decline`| Decline / timeout, trigger auto-escalation | **Yes** |
 | `GET` | `/api/v1/requests/:id/audit-trail` | Fetch SQL relational audit trail | **Yes** |
+| `POST` | `/api/v1/eligibility/ask` | Ask NBTC/CDSCO blood-donor eligibility questions (RAG) | **Yes** |
 | `GET` | `/api/v1/health/live` | Liveness health probe for load balancers | No |
 | `GET` | `/api/v1/health/ready` | Readiness probe checking Mongo & Redis | No |
+
+---
+
+## 🧠 Redis Caching & RAG Eligibility Assistant
+
+- **Redis Cache-Aside & Versioned Invalidation (`server/src/services/cacheService.js`):**
+  - `cacheAside(key, ttlSeconds, loader)` reads from Upstash Redis, falls back to `loader` on miss or Redis failure (fail-open), and caches non-null results with a TTL.
+  - `matchingService.findCandidates` caches donor match queries for **30s** under a versioned key (`matches:v<version>:...`). Every donor status mutation (`reserve`, `confirm`, `decline`, and availability toggle) atomically increments `matches:version` (`INCR`) to invalidate stale match lists while leaving `SET NX` distributed locks untouched.
+  - `aiService.explainMatch` caches successful LLM explanations for **1h** keyed on all prompt inputs (`bloodGroup`, `km`, `reliabilityScore`, `recipientBloodGroup`), and never caches deterministic fallbacks.
+- **RAG Eligibility Assistant (`POST /api/v1/eligibility/ask`):**
+  - Stores official Indian **NBTC / CDSCO** blood-donor eligibility guidelines with source URLs in MongoDB (`KnowledgeChunk`).
+  - Run `cd server && npm run ingest` to embed chunks via OpenRouter (`openai/text-embedding-3-small`) and upsert them.
+  - `POST /api/v1/eligibility/ask` (authenticated, validated, rate-limited) embeds the question, ranks chunks by cosine similarity, sends the top 3 above the relevance threshold to the chat model, and returns `{ answer, sources, relevant }`. Returns `503` if `OPENROUTER_API_KEY` is missing or the knowledge base is empty, and skips the chat model when no chunk is relevant.
 
 ---
 

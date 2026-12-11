@@ -19,6 +19,9 @@
  */
 
 const { CircuitBreaker } = require('../utils/circuitBreaker');
+const { cacheAside } = require('./cacheService');
+
+const EXPLAIN_CACHE_TTL_S = 3600; // 1 hour
 
 const BLOOD_GROUPS     = ['AB+', 'AB-', 'O+', 'O-', 'A+', 'A-', 'B+', 'B-'];
 const URGENCY_VALUES   = ['critical', 'high', 'moderate'];
@@ -190,32 +193,37 @@ async function parseEmergencyText(rawText) {
  */
 async function explainMatch(match, recipientBloodGroup) {
   const km = (match.distanceMetres / 1000).toFixed(1);
+  const cacheKey = `explain:${match.bloodGroup}:${km}:${match.reliabilityScore}:${recipientBloodGroup}`;
 
   try {
-    const content = await _openrouterRequest(
-      [
-        {
-          role: 'system',
-          // Concept: Prompt engineering — task framing, length constraint (25 words), formatting constraints
-          content:
-            'You are assisting in a medical emergency blood donor search. Write exactly ONE concise sentence (under 25 words) explaining why this donor is a strong match. Be specific and reassuring. No markdown, no quotes.',
-        },
-        {
-          role: 'user',
-          content: `Donor blood group: ${match.bloodGroup}. Distance: ${km} km. Reliability score: ${match.reliabilityScore}/100. Recipient needs: ${recipientBloodGroup}.`,
-        },
-      ],
-      false, // plain text response
-      EXPLAIN_TIMEOUT_MS
-    );
+    const explanation = await cacheAside(cacheKey, EXPLAIN_CACHE_TTL_S, async () => {
+      const content = await _openrouterRequest(
+        [
+          {
+            role: 'system',
+            // Concept: Prompt engineering — task framing, length constraint (25 words), formatting constraints
+            content:
+              'You are assisting in a medical emergency blood donor search. Write exactly ONE concise sentence (under 25 words) explaining why this donor is a strong match. Be specific and reassuring. No markdown, no quotes.',
+          },
+          {
+            role: 'user',
+            content: `Donor blood group: ${match.bloodGroup}. Distance: ${km} km. Reliability score: ${match.reliabilityScore}/100. Recipient needs: ${recipientBloodGroup}.`,
+          },
+        ],
+        false, // plain text response
+        EXPLAIN_TIMEOUT_MS
+      );
 
-    if (content?.trim()) return content.trim();
+      return content?.trim() || null;
+    });
+
+    if (explanation) return explanation;
   } catch (err) {
     // eslint-disable-next-line no-console
     console.warn('[ai] explainMatch fell back to deterministic:', err.message);
   }
 
-  // Deterministic fallback — always returns something useful
+  // Deterministic fallback — always returns something useful (never cached)
   return `${match.bloodGroup} donor ${km} km away — compatible with ${recipientBloodGroup}, reliability score ${match.reliabilityScore}/100.`;
 }
 

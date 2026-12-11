@@ -5,6 +5,7 @@
 const { Router }  = require('express');
 const { authenticate } = require('../middleware/auth');
 const DonorProfile = require('../models/DonorProfile');
+const { bumpCacheVersion } = require('../services/cacheService');
 
 const router = Router();
 
@@ -32,6 +33,7 @@ router.post('/:id/availability', authenticate, async (req, res, next) => {
     profile.status      = newStatus;
     profile.isAvailable = newIsAvailable;
     await profile.save();
+    await bumpCacheVersion();
 
     res.json({ donorProfileId: profile._id, status: profile.status, isAvailable: profile.isAvailable });
   } catch (err) {

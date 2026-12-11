@@ -13,6 +13,7 @@ const EmergencyRequest    = require('../models/EmergencyRequest');
 const { emitSocketEvent, emitToUser } = require('../socket');
 const { runMatchingForRequest } = require('./matchingService');
 const { recordAuditEvent }     = require('./auditService');
+const { bumpCacheVersion }     = require('./cacheService');
 
 // Concept: Caching with Redis — 15-minute lock TTL (900 seconds) for atomic reservation
 const LOCK_TTL_SECONDS = 900; // 15 minutes — per LLD §2
@@ -48,6 +49,7 @@ async function reserveDonor(requestId, donorProfileId, actorUserId, ttl = LOCK_T
 
   // Persist the reservation state
   await DonorProfile.findByIdAndUpdate(donorProfileId, { status: 'reserved' });
+  await bumpCacheVersion();
   await EmergencyRequest.findByIdAndUpdate(requestId, {
     status: 'reserved',
     currentLockKey: lockKey,
@@ -109,6 +111,7 @@ async function confirmReservation(requestId, donorProfileId, actorUserId) {
     lastDonationDate: new Date(),
     $inc: { reliabilityScore: 2 },
   });
+  await bumpCacheVersion();
 
   await EmergencyRequest.findByIdAndUpdate(requestId, {
     status: 'confirmed',
@@ -150,6 +153,7 @@ async function declineAndEscalate(requestId, donorProfileId, outcome, actorUserI
   if (scoreAdjustment !== 0) donorUpdate.$inc = { reliabilityScore: scoreAdjustment };
 
   await DonorProfile.findByIdAndUpdate(donorProfileId, donorUpdate);
+  await bumpCacheVersion();
 
   // Record the escalation step and move to 'escalated' status
   const updatedRequest = await EmergencyRequest.findByIdAndUpdate(

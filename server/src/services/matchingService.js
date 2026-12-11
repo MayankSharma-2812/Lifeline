@@ -10,9 +10,11 @@ const User          = require('../models/User');
 const DonorProfile  = require('../models/DonorProfile');
 const EmergencyRequest = require('../models/EmergencyRequest');
 const { COMPATIBILITY } = require('../utils/bloodCompatibility');
+const { cacheAside, getCacheVersion } = require('./cacheService');
 
 const MAX_RADIUS_METRES = 50_000; // 50 km
 const MAX_RESULTS       = 10;
+const MATCH_CACHE_TTL_S = 30;
 
 /**
  * Returns every donor blood group that can safely donate to the given recipient blood group.
@@ -48,53 +50,57 @@ async function findCandidates(location, bloodGroup, maxDistance = MAX_RADIUS_MET
 
   if (!compatibleGroups.length) return [];
 
-  const results = await User.aggregate([
-    // Step 1: geospatial sort — nearest donors first
-    {
-      $geoNear: {
-        near:          location,           // { type: 'Point', coordinates: [lng, lat] }
-        distanceField: 'distanceMetres',
-        maxDistance:   maxDistance,
-        spherical:     true,
-        query:         { role: 'donor' },  // only users who are donors
-      },
-    },
-    // Step 2: join DonorProfile
-    {
-      $lookup: {
-        from:         'donorprofiles',
-        localField:   '_id',
-        foreignField: 'userId',
-        as:           'profile',
-      },
-    },
-    { $unwind: '$profile' },
-    // Step 3: filter by availability + blood compatibility
-    {
-      $match: {
-        'profile.status':     'available',
-        'profile.bloodGroup': { $in: compatibleGroups },
-      },
-    },
-    // Step 4: secondary sort — closer first; among equals, higher reliability first
-    { $sort: { distanceMetres: 1, 'profile.reliabilityScore': -1 } },
-    { $limit: MAX_RESULTS },
-    // Step 5: project only the fields the client needs
-    {
-      $project: {
-        _id:             0,
-        donorProfileId:  '$profile._id',
-        userId:          '$_id',
-        name:            1,
-        distanceMetres:  1,
-        bloodGroup:      '$profile.bloodGroup',
-        reliabilityScore:'$profile.reliabilityScore',
-        status:          '$profile.status',
-      },
-    },
-  ]);
+  const version = await getCacheVersion();
+  const [lng, lat] = location.coordinates;
+  const cacheKey = `matches:v${version}:${bloodGroup}:${lng}:${lat}:${maxDistance}`;
 
-  return results;
+  return cacheAside(cacheKey, MATCH_CACHE_TTL_S, () =>
+    User.aggregate([
+      // Step 1: geospatial sort — nearest donors first
+      {
+        $geoNear: {
+          near:          location,           // { type: 'Point', coordinates: [lng, lat] }
+          distanceField: 'distanceMetres',
+          maxDistance:   maxDistance,
+          spherical:     true,
+          query:         { role: 'donor' },  // only users who are donors
+        },
+      },
+      // Step 2: join DonorProfile
+      {
+        $lookup: {
+          from:         'donorprofiles',
+          localField:   '_id',
+          foreignField: 'userId',
+          as:           'profile',
+        },
+      },
+      { $unwind: '$profile' },
+      // Step 3: filter by availability + blood compatibility
+      {
+        $match: {
+          'profile.status':     'available',
+          'profile.bloodGroup': { $in: compatibleGroups },
+        },
+      },
+      // Step 4: secondary sort — closer first; among equals, higher reliability first
+      { $sort: { distanceMetres: 1, 'profile.reliabilityScore': -1 } },
+      { $limit: MAX_RESULTS },
+      // Step 5: project only the fields the client needs
+      {
+        $project: {
+          _id:             0,
+          donorProfileId:  '$profile._id',
+          userId:          '$_id',
+          name:            1,
+          distanceMetres:  1,
+          bloodGroup:      '$profile.bloodGroup',
+          reliabilityScore:'$profile.reliabilityScore',
+          status:          '$profile.status',
+        },
+      },
+    ])
+  );
 }
 
 /**

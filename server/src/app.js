@@ -47,6 +47,7 @@ const authLimiter = createRateLimiter({ windowMs: 60_000, max: 20, prefix: 'auth
 app.use('/api/v1/auth',     authLimiter, require('./routes/auth'));
 app.use('/api/v1/requests', generalLimiter, require('./routes/requests'));
 app.use('/api/v1/donors',   generalLimiter, require('./routes/donors'));
+app.use('/api/v1/eligibility', require('./routes/eligibility'));
 
 // ── Health Probes & Load Balancer Monitoring ────────────────────
 // Concept: Health Probes (Liveness & Readiness) for L4/L7 Load Balancers
