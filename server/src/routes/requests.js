@@ -5,6 +5,7 @@
 const { Router }                 = require('express');
 const { body, validationResult } = require('express-validator');
 const { authenticate }           = require('../middleware/auth');
+const { createCacheMiddleware }  = require('../middleware/cache');
 const EmergencyRequest           = require('../models/EmergencyRequest');
 const { parseEmergencyText, explainMatch } = require('../services/aiService');
 const { runMatchingForRequest }  = require('../services/matchingService');
@@ -63,7 +64,7 @@ router.post(
 );
 
 // GET /api/v1/requests/:id/matches
-router.get('/:id/matches', async (req, res, next) => {
+router.get('/:id/matches', createCacheMiddleware({ ttlSeconds: 30, keyPrefix: 'http:matches' }), async (req, res, next) => {
   try {
     const { candidates, request } = await runMatchingForRequest(req.params.id);
     const parsed = request.parsed;

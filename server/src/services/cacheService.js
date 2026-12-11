@@ -82,9 +82,25 @@ async function bumpCacheVersion(versionKey = MATCHES_VERSION_KEY) {
   }
 }
 
+/**
+ * Deletes a key from Redis. Fails open on Redis errors.
+ *
+ * @param {string} key
+ * @returns {Promise<void>}
+ */
+async function delCache(key) {
+  try {
+    await getRedis().del(key);
+  } catch (err) {
+    // eslint-disable-next-line no-console
+    console.warn(`[cache] DEL failed for ${key}:`, err.message);
+  }
+}
+
 module.exports = {
   MATCHES_VERSION_KEY,
   cacheAside,
   getCacheVersion,
   bumpCacheVersion,
+  delCache,
 };

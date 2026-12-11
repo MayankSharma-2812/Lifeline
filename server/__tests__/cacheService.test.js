@@ -8,6 +8,7 @@ const mockRedis = {
   get: jest.fn(),
   set: jest.fn(),
   incr: jest.fn(),
+  del: jest.fn(),
 };
 
 jest.mock('../src/config/redis', () => ({
@@ -24,7 +25,9 @@ const {
   cacheAside,
   getCacheVersion,
   bumpCacheVersion,
+  delCache,
 } = require('../src/services/cacheService');
+const { createCacheMiddleware } = require('../src/middleware/cache');
 const { findCandidates } = require('../src/services/matchingService');
 const { explainMatch } = require('../src/services/aiService');
 
@@ -175,5 +178,66 @@ describe('aiService.explainMatch — caching & no-fallback-cache guarantee', () 
 
     expect(result).toContain('B+ donor 1.5 km away');
     expect(mockRedis.set).not.toHaveBeenCalled();
+  });
+});
+
+describe('delCache & createCacheMiddleware — HTTP Redis cache', () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+    getRedis.mockImplementation(() => mockRedis);
+  });
+
+  test('delCache deletes key and fails open on Redis error', async () => {
+    mockRedis.del.mockResolvedValueOnce(1);
+    await delCache('some:key');
+    expect(mockRedis.del).toHaveBeenCalledWith('some:key');
+
+    mockRedis.del.mockRejectedValueOnce(new Error('redis down'));
+    await expect(delCache('some:key')).resolves.toBeUndefined();
+  });
+
+  test('createCacheMiddleware sets X-Cache: MISS on miss and X-Cache: HIT on hit', async () => {
+    const mw = createCacheMiddleware({ ttlSeconds: 30, keyPrefix: 'http:matches' });
+
+    // Miss
+    mockRedis.get.mockResolvedValueOnce(2).mockResolvedValueOnce(null);
+    mockRedis.set.mockResolvedValueOnce('OK');
+
+    const req = { originalUrl: '/api/v1/requests/req1/matches' };
+    const headers = {};
+    const jsonMock = jest.fn();
+    const resMiss = {
+      statusCode: 200,
+      setHeader: (k, v) => { headers[k] = v; },
+      status: () => resMiss,
+      json: jsonMock,
+    };
+    const next = jest.fn();
+
+    await mw(req, resMiss, next);
+    expect(next).toHaveBeenCalledTimes(1);
+    expect(headers['X-Cache']).toBe('MISS');
+    resMiss.json({ candidates: [{ id: 'd1' }] });
+    expect(mockRedis.set).toHaveBeenCalledWith(
+      'http:matches:v2:/api/v1/requests/req1/matches',
+      { candidates: [{ id: 'd1' }] },
+      { ex: 30 }
+    );
+
+    // Hit
+    mockRedis.get.mockResolvedValueOnce(2).mockResolvedValueOnce({ candidates: [{ id: 'd1' }] });
+    const hitHeaders = {};
+    const hitJson = jest.fn();
+    const resHit = {
+      setHeader: (k, v) => { hitHeaders[k] = v; },
+      status: () => resHit,
+      json: hitJson,
+    };
+    const nextHit = jest.fn();
+
+    await mw(req, resHit, nextHit);
+    expect(nextHit).not.toHaveBeenCalled();
+    expect(hitHeaders['X-Cache']).toBe('HIT');
+    expect(hitJson).toHaveBeenCalledWith({ candidates: [{ id: 'd1' }] });
   });
 });
