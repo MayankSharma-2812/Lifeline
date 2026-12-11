@@ -100,7 +100,7 @@ graph TD
 lifeline/
 ├── client/                     # React 18 + TypeScript + Vite + Tailwind CSS SPA
 │   ├── src/
-│   │   ├── components/         # Screen views (Auth, Intake, Matching, Reservation, Dashboard)
+│   │   ├── components/         # Screen views (Auth, Intake, Matching, Reservation, Dashboard, EligibilityScreen)
 │   │   ├── hooks/              # Custom hooks (useSocket, useRequestStatus, useDonorNotifications)
 │   │   ├── lib/                # Axios HTTP client interceptors & Socket.io client singleton
 │   │   └── types/              # Domain TypeScript interfaces & status enums
@@ -111,15 +111,17 @@ lifeline/
 │   │   ├── cluster.js          # Native multi-core cluster master/worker load balancer
 │   │   ├── index.js            # Server entry point & graceful shutdown handlers
 │   │   ├── app.js              # Express app setup, rate limiting, and correlation tracing
-│   │   ├── config/             # DB (Mongoose), Redis (Upstash), and Prisma client configs
-│   │   ├── middleware/         # Auth (JWT), RateLimiter (Redis), CorrelationId (UUID)
-│   │   ├── models/             # Mongoose schemas (User, DonorProfile, EmergencyRequest, AuditLog)
-│   │   ├── routes/             # Versioned REST endpoints (/auth, /requests, /donors, /health)
-│   │   ├── services/           # Business logic (matchingService, reservationService, aiService)
+│   │   ├── config/             # db.js (Mongoose), redis.js (Upstash Redis), prisma.js (PostgreSQL)
+│   │   ├── data/               # eligibilityGuidelines.js (official NBTC/CDSCO RAG chunks)
+│   │   ├── middleware/         # auth.js (JWT), rateLimiter.js (Redis), correlationId.js (UUID)
+│   │   ├── models/             # User, DonorProfile, EmergencyRequest, AuditLog, KnowledgeChunk
+│   │   ├── routes/             # Versioned REST endpoints (/auth, /requests, /donors, /eligibility, /health)
+│   │   ├── scripts/            # ingest.js (`npm run ingest` OpenRouter embeddings upsert)
+│   │   ├── services/           # cacheService, matchingService, reservationService, aiService, eligibilityService
 │   │   ├── socket.js           # Socket.io authentication and room management
 │   │   └── utils/              # CircuitBreaker, bloodCompatibility matrix, corsOriginHandler
 │   ├── prisma/                 # Prisma PostgreSQL schema for relational audit logs
-│   └── __tests__/              # Jest test suites (unit, concurrency, circuit breaker, rate limit)
+│   └── __tests__/              # Jest suites (cacheService, eligibilityService, concurrency, circuitBreaker, etc.)
 │
 ├── nginx/                      # Layer 7 Reverse Proxy & Load Balancer configuration
 │   └── nginx.conf              # Upstream pool with ip_hash sticky sessions
@@ -245,14 +247,26 @@ Tests:       37 passed, 37 total
 
 ## 🧠 Redis Caching & RAG Eligibility Assistant
 
-- **Redis Cache-Aside & Versioned Invalidation (`server/src/services/cacheService.js`):**
-  - `cacheAside(key, ttlSeconds, loader)` reads from Upstash Redis, falls back to `loader` on miss or Redis failure (fail-open), and caches non-null results with a TTL.
-  - `matchingService.findCandidates` caches donor match queries for **30s** under a versioned key (`matches:v<version>:...`). Every donor status mutation (`reserve`, `confirm`, `decline`, and availability toggle) atomically increments `matches:version` (`INCR`) to invalidate stale match lists while leaving `SET NX` distributed locks untouched.
-  - `aiService.explainMatch` caches successful LLM explanations for **1h** keyed on all prompt inputs (`bloodGroup`, `km`, `reliabilityScore`, `recipientBloodGroup`), and never caches deterministic fallbacks.
-- **RAG Eligibility Assistant (`POST /api/v1/eligibility/ask`):**
-  - Stores official Indian **NBTC / CDSCO** blood-donor eligibility guidelines with source URLs in MongoDB (`KnowledgeChunk`).
-  - Run `cd server && npm run ingest` to embed chunks via OpenRouter (`openai/text-embedding-3-small`) and upsert them.
-  - `POST /api/v1/eligibility/ask` (authenticated, validated, rate-limited) embeds the question, ranks chunks by cosine similarity, sends the top 3 above the relevance threshold to the chat model, and returns `{ answer, sources, relevant }`. Returns `503` if `OPENROUTER_API_KEY` is missing or the knowledge base is empty, and skips the chat model when no chunk is relevant.
+### 1. Redis Files, Folders & Implemented Logic
+- `server/src/config/redis.js`: `connectRedis()` and `getRedis()` — initializes and health-checks the Upstash Redis REST client (`UPSTASH_REDIS_REST_URL`, `UPSTASH_REDIS_REST_TOKEN`).
+- `server/src/services/cacheService.js`:
+  - `cacheAside(key, ttlSeconds, loader)` — `redis.get(key)` → on miss runs `loader()` → `redis.set(key, value, { ex: ttlSeconds })`; fails open on Redis errors and never caches `null`/`undefined`.
+  - `getCacheVersion()` & `bumpCacheVersion()` — reads and atomically increments (`redis.incr('matches:version')`) the match-cache namespace version.
+- `server/src/services/matchingService.js`: `findCandidates()` wraps the `$geoNear` aggregation in `cacheAside` for **30s** (`matches:v<version>:<bloodGroup>:<lng>:<lat>:<maxDistance>`).
+- `server/src/services/reservationService.js`: calls `bumpCacheVersion()` after `reserveDonor`, `confirmReservation`, and `declineAndEscalate` (before re-running matching), while keeping `SET lock:donor:<id> <requestId> NX PX <ttl_ms>` distributed locking unchanged.
+- `server/src/routes/donors.js`: calls `bumpCacheVersion()` after `POST /api/v1/donors/:id/availability` toggles donor status.
+- `server/src/services/aiService.js`: `explainMatch()` caches successful OpenRouter LLM explanations for **1h** (`3600s`) keyed on `bloodGroup`, `km`, `reliabilityScore`, and `recipientBloodGroup`; deterministic fallbacks are never cached.
+- `server/src/middleware/rateLimiter.js`: `createRateLimiter()` — Redis-backed sliding-window rate limiter (`redis.incr` + `redis.expire`) with in-memory fallback.
+- `server/__tests__/cacheService.test.js` & `server/__tests__/reservation.concurrent.test.js`: Jest tests for cache hits, TTL writes, fail-open Redis errors, version invalidation, no-fallback caching, and concurrent `SET NX` locks.
+
+### 2. RAG Eligibility Assistant Files, Folders & Implemented Logic
+- `server/src/data/eligibilityGuidelines.js`: curated official Indian **NBTC / CDSCO / MoHFW** blood-donor eligibility chunks, each with `sourceName` and `sourceUrl`.
+- `server/src/models/KnowledgeChunk.js`: Mongoose schema storing `chunkId`, `title`, `text`, `sourceName`, `sourceUrl`, and `embedding: [Number]`.
+- `server/src/scripts/ingest.js` (`cd server && npm run ingest`): embeds each guideline chunk via OpenRouter `/api/v1/embeddings` (`openai/text-embedding-3-small`) and upserts into `KnowledgeChunk`.
+- `server/src/services/eligibilityService.js`: `embedText()`, `cosineSimilarity()`, `rankChunks()` (top 3 above `minScore = 0.25`), and `askEligibility()` (skips chat model when nothing is relevant; throws `503` if `OPENROUTER_API_KEY` is missing or the knowledge base is empty).
+- `server/src/routes/eligibility.js` & `server/src/app.js`: mounts authenticated, validated, rate-limited `POST /api/v1/eligibility/ask`.
+- `client/src/components/EligibilityScreen.tsx`, `client/src/lib/api.ts`, `client/src/components/Header.tsx`, `client/src/App.tsx`: `/eligibility` UI screen with sample NBTC/CDSCO questions and source citations.
+- `server/__tests__/eligibilityService.test.js`: Jest tests for cosine ranking, no-match skipping chat model, `503` guards, auth, and validation.
 
 ---
 
