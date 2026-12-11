@@ -2,6 +2,9 @@
  * @file eligibilityService.js
  * @description RAG eligibility assistant service: embeds queries via OpenRouter,
  * ranks NBTC/CDSCO KnowledgeChunk documents by cosine similarity, and generates grounded answers.
+ *
+ * Concepts demonstrated in this file:
+ * - RAG — embeddings & vector retrieval: OpenRouter text-embedding-3-small embeddings, cosine similarity ranking, top-k threshold retrieval, and grounded LLM generation
  */
 const KnowledgeChunk = require('../models/KnowledgeChunk');
 

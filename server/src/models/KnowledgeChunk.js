@@ -1,6 +1,9 @@
 /**
  * @file KnowledgeChunk.js
  * @description Mongoose model storing embedded NBTC/CDSCO blood-donor eligibility chunks for RAG retrieval.
+ *
+ * Concepts demonstrated in this file:
+ * - RAG — embeddings & vector retrieval: Persisting text chunks, source URLs, and embedding vectors in MongoDB
  */
 const mongoose = require('mongoose');
 

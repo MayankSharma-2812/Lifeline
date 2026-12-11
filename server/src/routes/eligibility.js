@@ -1,6 +1,9 @@
 /**
  * @file eligibility.js
  * @description Express route for the RAG blood-donor eligibility assistant.
+ *
+ * Concepts demonstrated in this file:
+ * - RAG — embeddings & vector retrieval: Authenticated, validated, rate-limited POST /api/v1/eligibility/ask endpoint
  */
 const { Router } = require('express');
 const { body, validationResult } = require('express-validator');

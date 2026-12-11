@@ -2,6 +2,9 @@
  * @file cacheService.js
  * @description Cache-aside helper and versioned key invalidation using Upstash Redis.
  * Fails open: if Redis is unavailable or errors, callers still receive loader results.
+ *
+ * Concepts demonstrated in this file:
+ * - Caching with Redis: Cache-aside (GET/SET with TTL), versioned key invalidation (INCR), and fail-open resilience
  */
 const { getRedis } = require('../config/redis');
 
