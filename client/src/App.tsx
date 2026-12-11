@@ -23,6 +23,7 @@ import { MatchingDonorScreen } from './components/MatchingDonorScreen';
 import { ReservationStatusScreen } from './components/ReservationStatusScreen';
 import { DonorDashboardScreen } from './components/DonorDashboardScreen';
 import { AuditVerifyScreen } from './components/AuditVerifyScreen';
+import { EligibilityScreen } from './components/EligibilityScreen';
 
 /**
  * Inner application content component.
@@ -167,6 +168,7 @@ function AppContent() {
             navigate('/login');
           }
         }}
+        onOpenEligibility={() => navigate('/eligibility')}
       />
 
       <main className="pt-24 pb-16 px-4 md:px-10 max-w-7xl mx-auto">
@@ -273,6 +275,20 @@ function AppContent() {
                 ) : (
                   <Navigate to="/intake" replace />
                 )
+              ) : (
+                <Navigate to="/login" replace />
+              )
+            }
+          />
+
+          {/* Protected Eligibility RAG Route */}
+          <Route
+            path="/eligibility"
+            element={
+              user ? (
+                <EligibilityScreen
+                  onBack={() => navigate(user.role === 'donor' ? '/dashboard' : '/intake')}
+                />
               ) : (
                 <Navigate to="/login" replace />
               )

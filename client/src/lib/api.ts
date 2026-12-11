@@ -322,4 +322,23 @@ export async function toggleDonorAvailabilityApi(
   return res.data;
 }
 
+// ── Eligibility RAG Endpoint ─────────────────────────────────────
+
+export interface EligibilitySource {
+  chunkId: string;
+  title: string;
+  sourceName: string;
+  sourceUrl: string;
+  score: number;
+}
+
+export async function askEligibilityApi(question: string): Promise<{
+  answer: string;
+  sources: EligibilitySource[];
+  relevant: boolean;
+}> {
+  const res = await api.post('/eligibility/ask', { question });
+  return res.data;
+}
+
 export default api;

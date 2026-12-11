@@ -3,7 +3,7 @@
  * @description Persistent top navigation bar displaying branding, user profile summary, and global controls (theme, logout).
  */
 import React from 'react';
-import { Droplets, Sun, Moon, LogOut, UserCheck } from 'lucide-react';
+import { Droplets, Sun, Moon, LogOut, UserCheck, BookOpen } from 'lucide-react';
 import { User } from '../types';
 
 export interface HeaderProps {
@@ -12,6 +12,7 @@ export interface HeaderProps {
   onToggleTheme: () => void;
   onLogout: () => void;
   onNavigateHome?: () => void;
+  onOpenEligibility?: () => void;
 }
 
 /**
@@ -27,6 +28,7 @@ export const Header: React.FC<HeaderProps> = ({
   onToggleTheme,
   onLogout,
   onNavigateHome,
+  onOpenEligibility,
 }) => {
   return (
     <header className="bg-white/90 dark:bg-[#161e38]/90 backdrop-blur-md text-primary dark:text-rose-400 font-headline-md text-headline-md docked full-width top-0 border-b border-outline-variant dark:border-[#2e3a59] flat no shadows flex justify-between items-center px-4 md:px-10 h-16 w-full fixed top-0 z-50 transition-colors duration-200">
@@ -43,6 +45,17 @@ export const Header: React.FC<HeaderProps> = ({
       </div>
 
       <div className="flex items-center gap-3 md:gap-4">
+        {user && onOpenEligibility && (
+          <button
+            onClick={onOpenEligibility}
+            title="Eligibility Assistant"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-surface-container-low dark:bg-[#1c2541] hover:bg-primary-container/10 dark:hover:bg-rose-500/20 text-xs font-semibold text-on-surface dark:text-slate-200 border border-outline-variant dark:border-[#2e3a59] transition-colors duration-200"
+          >
+            <BookOpen className="w-3.5 h-3.5 text-primary dark:text-rose-400" />
+            <span className="hidden sm:inline">Eligibility FAQ</span>
+          </button>
+        )}
+
         {user && (
           <div className="flex items-center gap-2 bg-surface-container-low dark:bg-[#1c2541] px-3 py-1.5 rounded-full border border-outline-variant dark:border-[#2e3a59] text-xs font-semibold text-on-surface dark:text-slate-200">
             <UserCheck className="w-3.5 h-3.5 text-primary dark:text-rose-400" />
@@ -59,6 +72,17 @@ export const Header: React.FC<HeaderProps> = ({
         >
           {dark ? <Sun className="w-5 h-5" /> : <Moon className="w-5 h-5" />}
         </button>
+
+        {user && onOpenEligibility && (
+          <button
+            onClick={onOpenEligibility}
+            title="Eligibility Assistant"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-surface-container-low dark:bg-[#1c2541] hover:bg-primary-container/10 dark:hover:bg-rose-500/20 text-xs font-semibold text-on-surface dark:text-slate-200 border border-outline-variant dark:border-[#2e3a59] transition-colors duration-200"
+          >
+            <BookOpen className="w-3.5 h-3.5 text-primary dark:text-rose-400" />
+            <span className="hidden sm:inline">Eligibility FAQ</span>
+          </button>
+        )}
 
         {user && (
           <button
